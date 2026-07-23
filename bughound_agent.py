@@ -1,12 +1,17 @@
 import json
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from reliability.risk_assessor import assess_risk
 
 # Directory where prompt templates live, relative to this file
 PROMPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
+
+# Retry policy for transient LLM API errors in analyze()
+MAX_RETRIES = 2
+BACKOFF_BASE_SECONDS = 0.5
 
 
 def _load_prompt(filename: str) -> str:
@@ -76,12 +81,23 @@ class BugHoundAgent:
         user_template = _load_prompt("analyzer_user.txt")
         user_prompt = user_template.replace("{{CODE}}", code_snippet)
 
-        # UPDATED: Added exception handling for API errors/rate limits
-        try:
-            raw = self.client.complete(system_prompt=system_prompt, user_prompt=user_prompt)
-        except Exception as e:
-            self._log("ANALYZE", f"API Error: {str(e)}. Falling back to heuristics.")
-            return self._heuristic_analyze(code_snippet)
+        # Retry transient API errors (rate limits, brief timeouts) before
+        # giving up and falling back to heuristics.
+        raw = None
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                raw = self.client.complete(system_prompt=system_prompt, user_prompt=user_prompt)
+                break
+            except Exception as e:
+                if attempt < MAX_RETRIES:
+                    self._log(
+                        "ANALYZE",
+                        f"API Error: {str(e)}. Retrying ({attempt + 1}/{MAX_RETRIES})...",
+                    )
+                    time.sleep(BACKOFF_BASE_SECONDS * (2 ** attempt))
+                else:
+                    self._log("ANALYZE", f"API Error: {str(e)}. Falling back to heuristics.")
+                    return self._heuristic_analyze(code_snippet)
 
         issues = self._parse_json_array_of_issues(raw)
 
