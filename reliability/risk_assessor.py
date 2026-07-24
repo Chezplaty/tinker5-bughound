@@ -18,6 +18,8 @@ def assess_risk(
 
     reasons: List[str] = []
     score = 100
+    has_high_severity_issue = False
+    structural_red_flag = False
 
     if not fixed_code.strip():
         return {
@@ -38,6 +40,7 @@ def assess_risk(
 
         if severity == "high":
             score -= 40
+            has_high_severity_issue = True
             reasons.append("High severity issue detected.")
         elif severity == "medium":
             score -= 20
@@ -51,15 +54,18 @@ def assess_risk(
     # ----------------------------
     if len(fixed_lines) < len(original_lines) * 0.5:
         score -= 20
+        structural_red_flag = True
         reasons.append("Fixed code is much shorter than original.")
 
     if "return" in original_code and "return" not in fixed_code:
         score -= 30
+        structural_red_flag = True
         reasons.append("Return statements may have been removed.")
 
     if "except:" in original_code and "except:" not in fixed_code:
         # This is usually good, but still risky.
         score -= 5
+        structural_red_flag = True
         reasons.append("Bare except was modified, verify correctness.")
 
     # ----------------------------
@@ -80,7 +86,11 @@ def assess_risk(
     # ----------------------------
     # Auto-fix policy
     # ----------------------------
-    should_autofix = level == "low"
+    should_autofix = (
+        level == "low"
+        and not has_high_severity_issue
+        and not structural_red_flag
+    )
 
     if not reasons:
         reasons.append("No significant risks detected.")
