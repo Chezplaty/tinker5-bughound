@@ -1,4 +1,16 @@
+import re
 from typing import Dict, List
+
+_GENERIC_EXCEPTION_NAMES = {"Exception", "BaseException"}
+
+
+def _exception_clause_types(code: str) -> List[str]:
+    """Return the exception type text for each except clause in code ("" for bare except)."""
+    types = []
+    for match in re.finditer(r"except\s*([^:\n]*):", code):
+        clause = re.sub(r"\s+as\s+\w+\s*$", "", match.group(1).strip()).strip()
+        types.append(clause)
+    return types
 
 
 def assess_risk(
@@ -67,6 +79,15 @@ def assess_risk(
         score -= 5
         structural_red_flag = True
         reasons.append("Bare except was modified, verify correctness.")
+
+    except_types = _exception_clause_types(fixed_code)
+    if except_types and all(t == "" or t in _GENERIC_EXCEPTION_NAMES for t in except_types):
+        score -= 15
+        structural_red_flag = True
+        reasons.append(
+            "Exception handling only uses generic catches (bare `except:` or `except Exception`). "
+            "Catch specific exceptions (e.g., ZeroDivisionError) before falling back to a generic catch-all."
+        )
 
     # ----------------------------
     # Clamp score
