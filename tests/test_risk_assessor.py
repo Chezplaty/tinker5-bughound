@@ -46,3 +46,47 @@ def test_missing_return_is_penalized():
     )
     assert risk["score"] < 100
     assert any("Return" in r or "return" in r for r in risk["reasons"])
+
+
+def test_generic_only_exception_handling_is_flagged():
+    original = "def divide(x, y):\n    try:\n        return x / y\n    except:\n        return None\n"
+    fixed = "def divide(x, y):\n    try:\n        return x / y\n    except Exception as e:\n        return None\n"
+    risk = assess_risk(
+        original_code=original,
+        fixed_code=fixed,
+        issues=[{"type": "Reliability", "severity": "High", "msg": "bare except"}],
+    )
+    assert any("generic" in r.lower() for r in risk["reasons"])
+    assert risk["should_autofix"] is False
+
+
+def test_bare_except_remaining_is_flagged_as_generic():
+    original = "def f(x):\n    return x\n"
+    fixed = "def f(x):\n    try:\n        return x\n    except:\n        return None\n"
+    risk = assess_risk(
+        original_code=original,
+        fixed_code=fixed,
+        issues=[],
+    )
+    assert any("generic" in r.lower() for r in risk["reasons"])
+    assert risk["should_autofix"] is False
+
+
+def test_specific_exception_before_catchall_is_not_flagged():
+    original = "def divide(x, y):\n    return x / y\n"
+    fixed = (
+        "def divide(x, y):\n"
+        "    try:\n"
+        "        return x / y\n"
+        "    except ZeroDivisionError:\n"
+        "        return None\n"
+        "    except Exception as e:\n"
+        "        return None\n"
+    )
+    risk = assess_risk(
+        original_code=original,
+        fixed_code=fixed,
+        issues=[],
+    )
+    assert not any("generic" in r.lower() for r in risk["reasons"])
+    assert risk["should_autofix"] is True
